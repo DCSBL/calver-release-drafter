@@ -1,0 +1,30 @@
+# This repository's own releases, drafted by the action itself.
+name: Release drafts
+
+on:
+  push:
+    branches: [main]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+concurrency:
+  group: release-drafts
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  drafts:
+    name: Update the draft release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Update the draft release
+        uses: ./
