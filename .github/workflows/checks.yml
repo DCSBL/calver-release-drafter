@@ -30,6 +30,6 @@ jobs:
       - name: Try the action without writing
         uses: ./
         with:
-          drafts: final, beta, rc: after beta
+          drafts: 'final, beta, rc: after beta'
           notes: titles
           dry-run: 'true'
