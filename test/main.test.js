@@ -27,6 +27,7 @@ function fakeGitHub({ releases, refs, commits = [] }) {
       if (url.pathname.startsWith('/repos/o/r/git/matching-refs/tags/')) return send(refs.map((t) => ({ ref: `refs/tags/${t}` })));
       if (url.pathname === '/repos/o/r/releases/generate-notes') return send({ body: `notes ${body.tag_name} since ${body.previous_tag_name ?? '-'}` });
       if (url.pathname.startsWith('/repos/o/r/compare/')) return send({ commits });
+      if (url.pathname.startsWith('/repos/o/r/pulls/')) return send({ body: `<!-- template -->Why ${url.pathname.split('/').at(-1)}.` });
       if (url.pathname === '/repos/o/r/commits') return send([...commits].reverse());
       if (req.method === 'DELETE') return res.writeHead(204).end();
       if (['POST', 'PATCH'].includes(req.method)) return send({ id: 99, ...body });
@@ -36,11 +37,28 @@ function fakeGitHub({ releases, refs, commits = [] }) {
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, calls, url: `http://127.0.0.1:${server.address().port}` })));
 }
 
-function run(url, inputs) {
+/** A fake of the Messages API: answers every request with `reply` (a message, or a status code). */
+function fakeClaude(reply) {
+  const requests = [];
+  const server = createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => (raw += c));
+    req.on('end', () => {
+      requests.push({ headers: req.headers, body: JSON.parse(raw) });
+      if (typeof reply === 'number') return res.writeHead(reply).end('{"error":{}}');
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(reply));
+    });
+  });
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, requests, url: `http://127.0.0.1:${server.address().port}` })));
+}
+
+const answer = (markdown) => ({ stop_reason: 'end_turn', content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: JSON.stringify({ markdown }) }] });
+
+function run(url, inputs, extraEnv = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'calver-'));
   const output = join(dir, 'output');
   writeFileSync(output, '');
-  const env = { PATH: process.env.PATH, GITHUB_API_URL: url, GITHUB_REPOSITORY: 'o/r', GITHUB_OUTPUT: output, INPUT_TOKEN: 't' };
+  const env = { PATH: process.env.PATH, GITHUB_API_URL: url, GITHUB_REPOSITORY: 'o/r', GITHUB_OUTPUT: output, INPUT_TOKEN: 't', ...extraEnv };
   for (const [k, v] of Object.entries(inputs)) env[`INPUT_${k.toUpperCase()}`] = v;
   return new Promise((resolve) =>
     execFile(process.execPath, ['src/main.js'], { env }, (error, stdout) => resolve({ code: error?.code ?? 0, stdout, output: readFileSync(output, 'utf8') })),
@@ -118,4 +136,82 @@ test('refuses a bad version', async () => {
   const { code, stdout } = await run('http://127.0.0.1:9', { version: '2026.12.1-beta.1' });
   assert.equal(code, 1);
   assert.match(stdout, /final version/);
+});
+
+const commit = (message, parents = 1) => ({ commit: { message }, parents: Array(parents).fill({}) });
+
+test('claude notes: the model text over the folded list, PR descriptions in the prompt', async () => {
+  const gh = await fakeGitHub({ releases: [], refs: ['2026.12.1'], commits: [commit('feat: add a thing (#4)')] });
+  const claude = await fakeClaude(answer('One thing is new.'));
+  try {
+    const { code, stdout } = await run(gh.url, { notes: 'claude', 'anthropic-api-key': 'k', instructions: 'Be brief.', version: '2099.1.1', 'dry-run': 'true' }, { ANTHROPIC_BASE_URL: claude.url });
+    assert.equal(code, 0);
+    assert.match(stdout, /create draft 2099\.1\.1 \(since 2026\.12\.1\):\nOne thing is new\.\n\n<details>\n<summary>All changes since 2026\.12\.1<\/summary>\n\n## New\n\n- feat: add a thing \(#4\)\n\n<\/details>\n\n<!-- ai-notes:[0-9a-f]{12} -->/);
+    const [request] = claude.requests;
+    assert.equal(request.headers['x-api-key'], 'k');
+    assert.equal(request.body.model, 'claude-opus-5-6');
+    assert.equal(request.body.system, 'Be brief.');
+    assert.match(request.body.messages[0].content, /### feat: add a thing \(#4\)\n\nWhy 4\./);
+  } finally {
+    gh.server.close();
+    claude.server.close();
+  }
+});
+
+test('claude notes: an unchanged draft is not written again, a failed call falls back to the list', async () => {
+  const commits = [commit('fix: a bug (#5)')];
+  const first = await fakeGitHub({ releases: [], refs: ['2026.12.1'], commits });
+  const claude = await fakeClaude(answer('Fixed a bug.'));
+  const inputs = { notes: 'claude', 'anthropic-api-key': 'k', version: '2099.1.1' };
+  try {
+    await run(first.url, inputs, { ANTHROPIC_BASE_URL: claude.url });
+    const written = first.calls.find((c) => c.method === 'POST').body;
+    const again = await fakeGitHub({ releases: [{ id: 3, ...written }], refs: ['2026.12.1'], commits });
+    const { stdout } = await run(again.url, inputs, { ANTHROPIC_BASE_URL: claude.url });
+    again.server.close();
+    assert.match(stdout, /up to date/);
+    assert.equal(claude.requests.length, 1);
+  } finally {
+    first.server.close();
+    claude.server.close();
+  }
+  const gh = await fakeGitHub({ releases: [], refs: ['2026.12.1'], commits });
+  const down = await fakeClaude(529);
+  try {
+    const { code, stdout } = await run(gh.url, { ...inputs, 'dry-run': 'true' }, { ANTHROPIC_BASE_URL: down.url });
+    assert.equal(code, 0);
+    assert.match(stdout, /::warning::2099\.1\.1: Claude API: 529/);
+    assert.match(stdout, /create draft 2099\.1\.1 \(since 2026\.12\.1\):\n## Fixed\n\n- fix: a bug \(#5\)\n/);
+  } finally {
+    gh.server.close();
+    down.server.close();
+  }
+});
+
+test('command notes: any command gets the release as JSON', async () => {
+  const gh = await fakeGitHub({ releases: [], refs: ['2026.12.1'], commits: [commit('feat: x (#6)')] });
+  const script = 'let s = ""; process.stdin.on("data", (c) => (s += c)).on("end", () => { const r = JSON.parse(s); console.log(r.tag + " " + r.changes[0].number + " " + r.changes[0].body); })';
+  try {
+    const { code, stdout } = await run(gh.url, { notes: 'command', 'notes-command': `"${process.execPath}" -e '${script}'`, version: '2099.1.1', 'dry-run': 'true' });
+    assert.equal(code, 0);
+    assert.match(stdout, /\):\n2099\.1\.1 6 Why 6\.\n\n<details>/);
+  } finally {
+    gh.server.close();
+  }
+  assert.match((await run('http://127.0.0.1:9', { notes: 'command' })).stdout, /::error::notes command needs/);
+});
+
+test('a release marked as skipped is not where the notes start', async () => {
+  const gh = await fakeGitHub({
+    releases: [release(1, '2026.12.2', false, false, 'Pulled. <!-- not-shipped -->'), release(2, '2026.12.1', false)],
+    refs: ['2026.12.1', '2026.12.2'],
+  });
+  try {
+    const { code, stdout, output } = await run(gh.url, { 'skip-marker': '<!-- not-shipped -->', version: '2099.1.1', 'dry-run': 'true' });
+    assert.equal(code, 0);
+    assert.match(stdout, /create draft 2099\.1\.1 \(since 2026\.12\.1\):\nnotes 2099\.1\.1 since 2026\.12\.1\n\n_Includes the changes of 2026\.12\.2, which never shipped\._/);
+    assert.match(output, /^final-base=2026\.12\.1$/m);
+  } finally {
+    gh.server.close();
+  }
 });

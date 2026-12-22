@@ -27,6 +27,8 @@ up right after.
 - **Alpha, beta, rc: pick any.** One draft per kind, each with its own number, turned on with one line.
 - **You say when.** An rc only once a beta is out, a final only once something was tested.
 - **Month change, your rules.** Keep finishing December's version in January, or move on.
+- **Notes a person wants to read.** Let Claude write them from your pull requests, with your own instructions, or
+  plug in any other model through a command.
 - **Tiny.** Plain Node, zero dependencies, no checkout, done in seconds.
 
 ## Quick start
@@ -108,6 +110,8 @@ Once the new month has a release of its own, every mode follows it.
 | --- | --- |
 | `github` (default) | GitHub's generated notes: merged pull requests with links and authors, grouped by `.github/release.yml` if you have one |
 | `titles` | The commit subjects on the branch, grouped by the type in each subject. Made for squash merging |
+| `claude` | Notes written by Claude from the pull request titles and descriptions, with the `titles` list folded underneath |
+| `command` | Notes from any command you like (another model, a script), with the `titles` list folded underneath |
 
 The final's notes start at the previous final; a prerelease's at the previous release of any kind.
 
@@ -125,13 +129,67 @@ The final's notes start at the previous final; a prerelease's at the previous re
             Under the hood: refactor, test, docs, chore
 ```
 
+### Notes written by a model
+
+`claude` and `command` read the same commits as `titles`, plus the description of each pull request (the `(#12)` at
+the end of a squash-merge title). The model's text goes on top, the plain list underneath in a `<details>` block.
+A hidden digest in the body means the model is only asked again when a change is merged, or when you change the
+model or the instructions. When the call fails, or Claude refuses, the draft gets the plain list and the run stays
+green.
+
+```yaml
+        with:
+          notes: claude
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          instructions: |
+            You write the release notes of a weather app for iPhone and Apple Watch.
+            Start with one sentence, then "## New", "## Fixed" and "## Under the hood".
+            End each line with its pull request numbers, like (#12).
+```
+
+`model` picks the Claude model (default `claude-opus-5-6`). Leave `instructions` out for a general default.
+
+Another model, or your own filter first? Use `command`. It gets the release as JSON on stdin and prints markdown:
+
+```json
+{
+  "tag": "2026.12.3",
+  "kind": "final",
+  "base": "2026.12.2",
+  "skipped": [],
+  "instructions": "...",
+  "changes": [{ "title": "feat: hourly rain (#12)", "number": 12, "body": "Shows rain per hour." }],
+  "list": "## New\n\n- feat: hourly rain (#12)"
+}
+```
+
+```yaml
+        with:
+          notes: command
+          notes-command: python3 scripts/release_notes.py
+        env:
+          OTHER_API_KEY: ${{ secrets.OTHER_API_KEY }}
+```
+
+A command that exits with an error or prints nothing gets the plain list too.
+
+### Releases that never shipped
+
+Tagged a release, then pulled it before anyone got it? Put a marker such as `<!-- not-shipped -->` in its body and
+pass the same text as `skip-marker`. It keeps its number, but the next notes start before it and say they include it.
+
 ## All inputs
 
 | Input | Default | What it does |
 | --- | --- | --- |
 | `drafts` | `final` | Kinds to keep, with an optional `: after <id>` or `: after prerelease` |
 | `new-month` | `continue` | `continue`, `move` or `final-only`, see above |
-| `notes` | `github` | `github` or `titles` |
+| `notes` | `github` | `github`, `titles`, `claude` or `command` |
+| `instructions` | general | For `claude` and `command`: what the model is told |
+| `anthropic-api-key` | empty | For `claude` |
+| `model` | `claude-opus-5-6` | For `claude` |
+| `notes-command` | empty | For `command`: a bash command, release JSON on stdin, markdown out |
+| `skip-marker` | empty | Text in the body of a published release that never shipped |
 | `groups` | New, Fixed, Faster, Under the hood | For `titles`: one `Heading: type, type` per line; the rest goes under Other |
 | `type-pattern` | Conventional Commits | For `titles`: a regular expression whose first group is the type |
 | `tag-prefix` | empty | Put before every version, such as `v`. Only tags with this prefix count |
