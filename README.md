@@ -147,7 +147,8 @@ green.
             End each line with its pull request numbers, like (#12).
 ```
 
-`model` picks the Claude model (default `claude-opus-5-6`). Leave `instructions` out for a general default.
+`model` picks the Claude model (default `claude-opus-5-6`). Leave `instructions` out for a general default. Give
+the job `pull-requests: read` next to `contents: write`, so it can read the descriptions.
 
 Another model, or your own filter first? Use `command`. It gets the release as JSON on stdin and prints markdown:
 
