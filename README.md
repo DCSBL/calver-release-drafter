@@ -1,6 +1,6 @@
 <div align="center">
 
-# 📅 CalVer Release Drafter
+# CalVer Release Drafter
 
 **Your next release, already written. Numbered by the calendar.**
 
@@ -13,23 +13,23 @@
 
 Every merge to `main` updates a draft release named after the calendar: `2026.12.3` is the third release of December
 2026. Want betas? It keeps `2026.12.3-beta.2` ready next to it. Publishing a draft is the release; the next drafts show
-up right after. 🚀
+up right after.
 
 ```
-2026.12.1 ── 2026.12.2-beta.1 ── 2026.12.2-beta.2 ── 2026.12.2 ── 2027.1.1-beta.1 ── 2027.1.1
-   final         beta                beta            final          new month 🎉       final
+2026.12.1 --> 2026.12.2-beta.1 --> 2026.12.2-beta.2 --> 2026.12.2 --> 2027.1.1-beta.1 --> 2027.1.1
+  final           beta                 beta             final         new month          final
 ```
 
-## ✨ Why
+## Why
 
-- 🗓️ **CalVer out of the box.** [Release Drafter](https://github.com/release-drafter/release-drafter) only counts in
+- **CalVer out of the box.** [Release Drafter](https://github.com/release-drafter/release-drafter) only counts in
   SemVer; with CalVer you work out the number yourself and pass it in. This does the calendar for you.
-- 🧪 **Alpha, beta, rc: pick any.** One draft per kind, each with its own number, turned on with one line.
-- ⏱️ **You say when.** An rc only once a beta is out, a final only once something was tested.
-- 🌙 **Month change, your rules.** Keep finishing December's version in January, or move on.
-- 🪶 **Tiny.** One Node file, zero dependencies, no checkout, done in seconds.
+- **Alpha, beta, rc: pick any.** One draft per kind, each with its own number, turned on with one line.
+- **You say when.** An rc only once a beta is out, a final only once something was tested.
+- **Month change, your rules.** Keep finishing December's version in January, or move on.
+- **Tiny.** Plain Node, zero dependencies, no checkout, done in seconds.
 
-## 🚀 Quick start
+## Quick start
 
 ```yaml
 # .github/workflows/release-drafts.yml
@@ -61,7 +61,7 @@ jobs:
 
 That's it. Merge something and look at your releases.
 
-## 🔢 How the number is chosen
+## How the number is chosen
 
 | Situation | Next final | Why |
 | --- | --- | --- |
@@ -73,7 +73,7 @@ That's it. Merge something and look at your releases.
 Only real release tags count: `2026.12.01`, `v1.2.3` or `nightly` are ignored. Published releases and tags count,
 drafts do not. Prereleases sort `alpha` < `beta` < `rc` < final.
 
-## 🧪 Prereleases: which, and when
+## Prereleases: which, and when
 
 `drafts` lists what to keep, one per line or comma. `final` is the release itself; anything else is a prerelease id.
 
@@ -90,7 +90,7 @@ drafts: |
 A kind whose `after` is not met has no draft. A draft that was there (say an rc from the previous version) is removed
 until the condition is met again.
 
-## 🌙 The first of the month
+## The first of the month
 
 What happens to `2026.12.5-beta.2` when you wake up on 1 January without a final? You choose with `new-month`:
 
@@ -102,7 +102,7 @@ What happens to `2026.12.5-beta.2` when you wake up on 1 January without a final
 
 Once the new month has a release of its own, every mode follows it.
 
-## 📝 Notes
+## Notes
 
 | `notes` | What you get |
 | --- | --- |
@@ -119,13 +119,13 @@ The final's notes start at the previous final; a prerelease's at the previous re
           notes: titles
           type-pattern: '^[a-z0-9-]+\(([a-z0-9-]+)\):'
           groups: |
-            ✨ New: feat
-            🐛 Fixed: fix
-            🎨 Design: design
-            🧰 Under the hood: refactor, test, docs, chore
+            New: feat
+            Fixed: fix
+            Design: design
+            Under the hood: refactor, test, docs, chore
 ```
 
-## 🎛️ All inputs
+## All inputs
 
 | Input | Default | What it does |
 | --- | --- | --- |
@@ -143,7 +143,7 @@ The final's notes start at the previous final; a prerelease's at the previous re
 Skipping a version by hand? Add it as a `workflow_dispatch` input and pass `version: ${{ inputs.version }}`. A draft
 that is ahead of the tags keeps its version on later runs.
 
-## 📤 Outputs
+## Outputs
 
 | Output | Example |
 | --- | --- |
@@ -151,12 +151,12 @@ that is ahead of the tags keeps its version on later runs.
 | `<id>`, `<id>-base` per prerelease | `beta` = `2026.12.3-beta.1` |
 | `drafts` | `[{"kind":"beta","tag":"2026.12.3-beta.1","base":"2026.12.2"}]` |
 
-## 🛡️ What it touches
+## What it touches
 
 Only draft releases whose tag is a release tag of a kind you listed. A draft with a stale tag, like last month's, is
 renamed rather than duplicated. Drafts create no tag; publishing one does. Everything else stays yours.
 
-## 🛠️ Develop
+## Develop
 
 ```sh
 npm test
@@ -164,6 +164,6 @@ npm test
 
 Node's own test runner, with a small fake of GitHub's API on localhost. No network, no dependencies.
 
-## 📄 License
+## License
 
 [MIT](LICENSE)
