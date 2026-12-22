@@ -46,8 +46,20 @@ test('other tags are ignored', () => {
 test('prerelease draft: next number of the version in progress, notes since any release', () => {
   const list = plan(['2026.12.1', '2026.12.2-beta.1', '2026.12.2-beta.2'], { now: DEC, drafts: drafts('final, beta') });
   assert.deepEqual(list, [
-    { kind: 'final', tag: '2026.12.2', prerelease: false, base: '2026.12.1', when: 'always', keep: true },
-    { kind: 'beta', tag: '2026.12.2-beta.3', prerelease: true, base: '2026.12.2-beta.2', when: 'always', keep: true },
+    { kind: 'final', tag: '2026.12.2', prerelease: false, base: '2026.12.1', skipped: [], when: 'always', keep: true },
+    { kind: 'beta', tag: '2026.12.2-beta.3', prerelease: true, base: '2026.12.2-beta.2', skipped: [], when: 'always', keep: true },
+  ]);
+});
+
+test('skipped releases count for the number, but notes start before them', () => {
+  const list = plan(['2026.12.1', '2026.12.2-beta.1', '2026.12.2-beta.2', '2026.12.2', '2026.12.3-beta.1'], {
+    now: DEC,
+    drafts: drafts('final, beta'),
+    skip: ['2026.12.2-beta.2', '2026.12.2', '2026.12.3-beta.1'],
+  });
+  assert.deepEqual(list.map((d) => [d.tag, d.base, d.skipped]), [
+    ['2026.12.3', '2026.12.1', ['2026.12.2']],
+    ['2026.12.3-beta.2', '2026.12.2-beta.1', ['2026.12.2-beta.2', '2026.12.2', '2026.12.3-beta.1']],
   ]);
 });
 

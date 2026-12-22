@@ -28,9 +28,36 @@ inputs:
     required: false
     default: ''
   notes:
-    description: github for GitHub's generated notes (follows .github/release.yml), titles for commit subjects grouped by type
+    description: >-
+      github for GitHub's generated notes (follows .github/release.yml), titles for commit subjects grouped by type,
+      claude for notes written by Claude, command for notes from a command of your own. claude and command keep the
+      titles list folded underneath
     required: false
     default: github
+  instructions:
+    description: For notes claude or command, what the model is told about writing the notes. Empty uses a general default
+    required: false
+    default: ''
+  anthropic-api-key:
+    description: For notes claude, an Anthropic API key. Without it the drafts get the titles list
+    required: false
+    default: ''
+  model:
+    description: For notes claude, the Claude model
+    required: false
+    default: claude-opus-5-6
+  notes-command:
+    description: >-
+      For notes command, a bash command that reads the release as JSON on stdin (tag, base, skipped, instructions,
+      changes with title, number and body, and the titles list) and prints the notes as markdown
+    required: false
+    default: ''
+  skip-marker:
+    description: >-
+      Text such as <!-- not-shipped --> in the body of a published release that never shipped. It still counts for the
+      numbers, but the next notes start before it and say they include it
+    required: false
+    default: ''
   groups:
     description: 'For notes titles, one "Heading: type, type" per line. Other types go under Other'
     required: false

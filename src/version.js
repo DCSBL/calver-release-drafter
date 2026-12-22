@@ -79,9 +79,10 @@ export function parseDrafts(text) {
 }
 
 /**
- * @typedef {{ kind: string, tag: string, prerelease: boolean, base?: string, when: string, keep: boolean }} Draft
- * A draft of one kind: its tag, the tag its notes start from (undefined: the whole history), and whether it should
- * exist now (false: its `after` condition is not met yet, so a draft of this kind is removed).
+ * @typedef {{ kind: string, tag: string, prerelease: boolean, base?: string, skipped: string[], when: string, keep: boolean }} Draft
+ * A draft of one kind: its tag, the tag its notes start from (undefined: the whole history), the skipped releases
+ * after that base whose changes it also holds, and whether it should exist now (false: its `after` condition is not
+ * met yet, so a draft of this kind is removed).
  */
 
 /**
@@ -89,11 +90,12 @@ export function parseDrafts(text) {
  * `newMonth`: `continue` keeps an unfinished version into a new month, `move` moves every draft to the new month,
  * `final-only` moves the final there while the prereleases finish the old version. `ahead` (a version asked for by
  * hand, or a draft already moved there) is used when it is higher, to skip a version that shipped without its tag.
+ * `skip` lists releases that never shipped: they count for the numbers, but notes start before them.
  * @param {string[]} tags every published tag
- * @param {{ now: Date, prefix?: string, drafts?: { kind: string, when: string }[], newMonth?: string, ahead?: string[] }} options
+ * @param {{ now: Date, prefix?: string, drafts?: { kind: string, when: string }[], newMonth?: string, ahead?: string[], skip?: string[] }} options
  * @returns {Draft[]}
  */
-export function plan(tags, { now, prefix = '', drafts = [{ kind: 'final', when: 'always' }], newMonth = 'continue', ahead = [] }) {
+export function plan(tags, { now, prefix = '', drafts = [{ kind: 'final', when: 'always' }], newMonth = 'continue', ahead = [], skip = [] }) {
   const parse = tagParser(prefix);
   const releases = [...new Set(tags)].map(parse).filter((r) => !!r).sort(compareReleases);
   const asRelease = (version) => /** @type {Release} */ (parse(prefix + version));
@@ -112,10 +114,16 @@ export function plan(tags, { now, prefix = '', drafts = [{ kind: 'final', when: 
   const preVersion = newMonth === 'move' ? fresh : kept;
   const series = releases.filter((r) => r.version === preVersion && r.pre);
   const met = (when) => when === 'always' || series.some((r) => when === 'after prerelease' || r.pre?.id === when.slice(6));
+  // The newest release that may start the notes, and the skipped ones of the same sort after it.
+  const since = (sort) => {
+    const base = releases.filter((r) => sort(r) && !skip.includes(r.tag)).at(-1);
+    const skipped = releases.filter((r) => sort(r) && skip.includes(r.tag) && (!base || compareReleases(r, base) > 0)).map((r) => r.tag);
+    return { base: base?.tag, skipped };
+  };
   return drafts.map(({ kind, when }) => {
-    if (kind === 'final') return { kind, tag: prefix + finalVersion, prerelease: false, base: releases.filter((r) => !r.pre).at(-1)?.tag, when, keep: met(when) };
+    if (kind === 'final') return { kind, tag: prefix + finalVersion, prerelease: false, ...since((r) => !r.pre), when, keep: met(when) };
     const n = Math.max(0, ...series.filter((r) => r.pre?.id === kind).map((r) => r.pre?.n ?? 0)) + 1;
-    return { kind, tag: `${prefix}${preVersion}-${kind}.${n}`, prerelease: true, base: releases.at(-1)?.tag, when, keep: met(when) };
+    return { kind, tag: `${prefix}${preVersion}-${kind}.${n}`, prerelease: true, ...since(() => true), when, keep: met(when) };
   });
 }
 

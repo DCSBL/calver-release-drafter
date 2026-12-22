@@ -33,3 +33,11 @@ jobs:
           drafts: 'final, beta, rc: after beta'
           notes: titles
           dry-run: 'true'
+
+      - name: Try notes from a command without writing
+        uses: ./
+        with:
+          notes: command
+          notes-command: jq -r '"\(.changes | length) changes for \(.tag)"'
+          skip-marker: '<!-- not-shipped -->'
+          dry-run: 'true'

@@ -3,6 +3,7 @@
 import { appendFileSync } from 'node:fs';
 import { NEW_MONTH, kindOf, parseDrafts, plan, tagParser } from './version.js';
 import { parseGroups, titleNotes } from './notes.js';
+import { DEFAULT_INSTRUCTIONS, DEFAULT_MODEL, askClaude, cachedBody, digestOf, prNumber, runCommand, userPrompt, wrap } from './ai.js';
 
 const input = (name, fallback = '') => (process.env[`INPUT_${name.toUpperCase()}`] ?? '').trim() || fallback;
 const fail = (message) => {
@@ -12,6 +13,9 @@ const fail = (message) => {
 
 const DEFAULT_GROUPS = 'New: feat\nFixed: fix\nFaster: perf\nUnder the hood: refactor, test, docs, chore, ci, build';
 const MAX_SUBJECTS = 200;
+// A model reads at most this many changes, each description cut to this many characters.
+const MAX_CHANGES = 100;
+const MAX_BODY = 2000;
 
 const token = input('token');
 const repo = input('repository', process.env.GITHUB_REPOSITORY);
@@ -29,7 +33,14 @@ try {
 } catch (error) {
   fail(error.message);
 }
-if (!['github', 'titles'].includes(notesMode)) fail(`notes is github or titles, not "${notesMode}"`);
+if (!['github', 'titles', 'claude', 'command'].includes(notesMode)) fail(`notes is github, titles, claude or command, not "${notesMode}"`);
+const skipMarker = input('skip-marker');
+const instructions = input('instructions', DEFAULT_INSTRUCTIONS);
+const apiKey = input('anthropic-api-key');
+const model = input('model', DEFAULT_MODEL);
+const command = input('notes-command');
+if (notesMode === 'command' && !command) fail('notes command needs `notes-command`');
+if (notesMode === 'claude' && !apiKey) console.log('::warning::notes claude without anthropic-api-key: the drafts get the titles list');
 const parse = tagParser(prefix);
 const asked = input('version');
 if (asked && !(parse(asked) ?? parse(prefix + asked))) fail(`version wants a version such as 2026.12.1, not "${asked}"`);
@@ -65,7 +76,9 @@ const tags = [
   ...releases.filter((r) => !r.draft).map((r) => r.tag_name),
 ];
 const ahead = [...(asked ? [asked] : []), ...releases.filter((r) => r.draft).map((r) => r.tag_name)];
-const drafts = plan(tags, { now: new Date(), prefix, drafts: kinds, newMonth, ahead });
+// A published release whose body holds the marker never shipped: the next notes start before it.
+const skip = skipMarker ? releases.filter((r) => !r.draft && (r.body ?? '').includes(skipMarker)).map((r) => r.tag_name) : [];
+const drafts = plan(tags, { now: new Date(), prefix, drafts: kinds, newMonth, ahead, skip });
 
 /** The first lines of the commits on the target after `base`, newest first, skipping merge commits. */
 async function subjects(base) {
@@ -75,14 +88,50 @@ async function subjects(base) {
   return commits.filter((c) => c.parents.length < 2).map((c) => c.commit.message.split('\n')[0]);
 }
 
-async function notes(draft) {
-  if (notesMode === 'titles') {
-    const groups = parseGroups(input('groups', DEFAULT_GROUPS));
-    const pattern = new RegExp(input('type-pattern', '^([a-z]+)(?:\\([^)]*\\))?!?:'));
-    return titleNotes(await subjects(draft.base), { base: draft.base, groups, pattern, max: MAX_SUBJECTS });
+/** The description of a pull request without its HTML comments, cut short; empty when there is none. */
+async function prBody(number) {
+  if (!number) return '';
+  try {
+    const body = (await call('GET', `repos/${repo}/pulls/${number}`)).data.body ?? '';
+    return body.replace(/<!--[\s\S]*?-->/g, '').trim().slice(0, MAX_BODY);
+  } catch {
+    return '';
   }
-  const body = { tag_name: draft.tag, target_commitish: target, ...(draft.base && { previous_tag_name: draft.base }) };
-  return (await call('POST', `repos/${repo}/releases/generate-notes`, body)).data.body;
+}
+
+/** Notes written by a model (notes claude or command) over the titles list, or that list when it cannot. */
+async function modelNotes(draft, titles, list, existing) {
+  const ai = notesMode === 'claude' ? [model, apiKey && 'key'] : [command];
+  const digest = digestOf([notesMode, ...ai, instructions, ...titles, '--', ...draft.skipped]);
+  const cached = cachedBody(existing?.body, digest);
+  if (cached) return cached;
+  if (!titles.length || (notesMode === 'claude' && !apiKey)) return list;
+  try {
+    const changes = await Promise.all(titles.slice(0, MAX_CHANGES).map(async (title) => ({ title, number: prNumber(title), body: await prBody(prNumber(title)) })));
+    const release = { tag: draft.tag, kind: draft.kind, base: draft.base ?? null, skipped: draft.skipped, instructions, changes, list };
+    const text =
+      notesMode === 'claude'
+        ? await askClaude({ apiKey, model, instructions, prompt: userPrompt({ ...release, base: draft.base }) })
+        : await runCommand(command, release);
+    return wrap(text, { list, base: draft.base, digest });
+  } catch (error) {
+    // A model that is down or refuses never blocks the drafts.
+    console.log(`::warning::${draft.tag}: ${error.message}; using the titles list`);
+    return list;
+  }
+}
+
+async function notes(draft, existing) {
+  const also = draft.skipped.length ? `\n\n_Includes the changes of ${draft.skipped.join(', ')}, which never shipped._` : '';
+  if (notesMode === 'github') {
+    const body = { tag_name: draft.tag, target_commitish: target, ...(draft.base && { previous_tag_name: draft.base }) };
+    return (await call('POST', `repos/${repo}/releases/generate-notes`, body)).data.body + also;
+  }
+  const groups = parseGroups(input('groups', DEFAULT_GROUPS));
+  const pattern = new RegExp(input('type-pattern', '^([a-z]+)(?:\\([^)]*\\))?!?:'));
+  const titles = await subjects(draft.base);
+  const list = titleNotes(titles, { base: draft.base, groups, pattern, max: MAX_SUBJECTS }) + also;
+  return notesMode === 'titles' ? list : modelNotes(draft, titles, list, existing);
 }
 
 const lines = [];
@@ -99,7 +148,7 @@ for (const draft of drafts) {
     lines.push(`${existing ? `${existing.tag_name}: ${dryRun ? 'would remove' : 'removed'}` : draft.kind}, waits (${draft.when})`);
     continue;
   }
-  const want = { tag_name: draft.tag, name: draft.tag, body: await notes(draft), draft: true, prerelease: draft.prerelease };
+  const want = { tag_name: draft.tag, name: draft.tag, body: await notes(draft, existing), draft: true, prerelease: draft.prerelease };
   if (existing && Object.entries(want).every(([k, v]) => existing[k] === v) && existing.target_commitish === target) {
     lines.push(`${draft.tag}: up to date`);
     continue;
