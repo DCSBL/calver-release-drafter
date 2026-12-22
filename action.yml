@@ -1,0 +1,65 @@
+name: CalVer Release Drafter
+description: Keep the next calendar-versioned release (YYYY.M.N) and its alpha, beta or rc as draft releases
+author: DCSBL
+branding:
+  icon: calendar
+  color: purple
+
+inputs:
+  token:
+    description: Token with contents write on the repository
+    required: false
+    default: ${{ github.token }}
+  drafts:
+    description: >-
+      The drafts to keep, one per line or comma: final, or a prerelease id such as alpha, beta or rc. Add
+      ": after <id>" to keep one only once a prerelease with that id is out for the version in progress (rc: after beta),
+      or ": after prerelease" for any prerelease
+    required: false
+    default: final
+  new-month:
+    description: >-
+      When a version has prereleases but no final as a new month starts. continue keeps that version, move moves
+      every draft to the new month, final-only moves the final while the prereleases finish the old version
+    required: false
+    default: continue
+  tag-prefix:
+    description: Put before every version in tags and names, such as v. Only tags with this prefix count
+    required: false
+    default: ''
+  notes:
+    description: github for GitHub's generated notes (follows .github/release.yml), titles for commit subjects grouped by type
+    required: false
+    default: github
+  groups:
+    description: 'For notes titles, one "Heading: type, type" per line. Other types go under Other'
+    required: false
+    default: ''
+  type-pattern:
+    description: For notes titles, a regular expression whose first group is the type in a subject. Default reads conventional commits
+    required: false
+    default: ''
+  version:
+    description: Move the drafts to this version, such as 2026.12.1, when it is higher than the version in progress
+    required: false
+    default: ''
+  target:
+    description: The branch the drafts point at. Empty uses the default branch
+    required: false
+    default: ''
+  dry-run:
+    description: true prints what would change and changes nothing
+    required: false
+    default: 'false'
+
+outputs:
+  final:
+    description: The tag of the final draft, such as 2026.12.3
+  final-base:
+    description: The tag its notes start from, or empty for the whole history. Each prerelease id gets the same pair, such as beta and beta-base
+  drafts:
+    description: 'JSON list of the drafts kept: [{"kind": "beta", "tag": "2026.12.3-beta.1", "base": "2026.12.2"}]'
+
+runs:
+  using: node24
+  main: src/main.js

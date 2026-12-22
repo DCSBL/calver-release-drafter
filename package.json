@@ -1,0 +1,11 @@
+{
+  "name": "calver-release-drafter",
+  "private": true,
+  "type": "module",
+  "description": "GitHub Action that keeps the next calendar-versioned release as a draft",
+  "license": "MIT",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test"
+  }
+}
